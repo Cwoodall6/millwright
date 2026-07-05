@@ -1,0 +1,8 @@
+{
+  "families": [
+    {"id": "fine",    "radii_mm": [0.5, 1.0, 2.0]},
+    {"id": "default", "radii_mm": [1.0, 2.0, 4.0]},
+    {"id": "soft",    "radii_mm": [2.0, 4.0, 8.0]}
+  ],
+  "preview_edge_length_mm": 30.0
+}

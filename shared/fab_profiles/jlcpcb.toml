@@ -1,0 +1,35 @@
+[fab]
+name = "JLCPCB"
+homepage = "https://jlcpcb.com"
+default_bom_strictness = "strict"
+
+[drc]
+# Standard 2-layer 1oz with no advanced options. Source:
+# https://jlcpcb.com/capabilities/pcb-capabilities (2026-04 snapshot).
+trace_width_min_mm = 0.127       # 5 mil
+clearance_min_mm = 0.127         # 5 mil
+hole_diameter_min_mm = 0.30
+annular_ring_min_mm = 0.13
+board_thickness_mm_options = [0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0]
+default_board_thickness_mm = 1.6
+
+[pricing]
+# Cheap heuristic — accurate quoting deferred per spec.
+small_board_usd = 2.00            # base for 5-pc 100x100mm
+extra_per_part_assembled_usd = 0.0017
+
+[parts_library]
+# JLC LCSC numbers known to be in the Standard library (zero extended-part fee).
+# Curated list — extend as needed. The agent treats anything in this set as
+# "free to use" and emits the LCSC number into the BOM.
+standard = [
+  "C2040",          # RP2040
+  "C2845379",       # USB-C 16-pin
+  "C2843689",       # 0805 1k 1%
+  "C25744",         # 0603 10uF X7R
+  "C25741",         # 0603 100nF X7R
+  "C7411",          # 1N4148 SOD-123
+  "C2858996",       # WS2812B-2020
+  "C8323",          # SS8050 transistor
+]
+extended = []  # listed but extended-fee — empty for v1; populate as discovered

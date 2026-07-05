@@ -1,0 +1,9 @@
+{
+  "fasteners": [
+    {"id": "m2_a", "thread": "M2", "type": "self_tap", "head_face": "-z", "xy_mm": [-32.0, -25.0], "reach": "open"},
+    {"id": "m2_b", "thread": "M2", "type": "self_tap", "head_face": "-z", "xy_mm": [ 32.0, -25.0], "reach": "open"},
+    {"id": "m2_c", "thread": "M2", "type": "self_tap", "head_face": "-z", "xy_mm": [-32.0,  25.0], "reach": "tight"},
+    {"id": "m2_d", "thread": "M2", "type": "self_tap", "head_face": "+z", "xy_mm": [ 32.0,  25.0], "reach": "open"}
+  ],
+  "show_face_overlay": "-z"
+}

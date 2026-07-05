@@ -1,0 +1,20 @@
+{
+  "chosen_approach_id": "two_piece",
+  "parts": [
+    {
+      "id": "base",
+      "show_faces": ["+z", "-y"],
+      "fasteners": ["m2_a", "m2_b", "m2_c", "m2_d"]
+    },
+    {
+      "id": "lid",
+      "show_faces": ["+z", "+y"],
+      "fasteners": ["m2_a", "m2_b", "m2_c", "m2_d"]
+    }
+  ],
+  "assembly_order": [
+    "PCB into base",
+    "Lid onto base",
+    "M2 self-tap × 4 from bottom"
+  ]
+}

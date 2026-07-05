@@ -1,0 +1,17 @@
+{
+  "approaches": [
+    {
+      "id": "monocoque",
+      "name": "Monocoque + snap lid",
+      "split_lines": [{"axis": "z", "at_mm": 22.0}],
+      "trade_offs": ["fewer parts", "hidden seam", "harder to service"]
+    },
+    {
+      "id": "two_piece",
+      "name": "Two-piece bolted",
+      "split_lines": [{"axis": "z", "at_mm": 15.0}],
+      "trade_offs": ["serviceable", "visible fasteners on side", "M2 self-tap × 4"]
+    }
+  ],
+  "views": ["top"]
+}

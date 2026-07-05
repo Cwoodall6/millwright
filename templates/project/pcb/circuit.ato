@@ -1,0 +1,5 @@
+# Starter circuit. Replace `module Top` with the actual schematic.
+# Atopile docs: https://atopile.io/
+
+module Top:
+    pass

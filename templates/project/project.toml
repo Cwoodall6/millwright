@@ -1,0 +1,17 @@
+[project]
+name = "__PROJECT_NAME__"          # patched by Project.scaffold()
+description = ""
+
+[hardware]
+mcu = "rp2040"
+fab = "jlcpcb"
+target_dimensions_mm = [80, 60, 40]
+
+[constraints]
+pcb_max_layers = 2
+pcb_complexity = "auto"            # auto | simple | complex
+bom_strictness = "strict"          # strict | permissive
+
+# Per-reference overrides for parts the agent should source manually
+# or substitute. See spec §"BOM resolution".
+parts_overrides = []

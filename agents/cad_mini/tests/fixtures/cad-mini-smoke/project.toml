@@ -1,0 +1,3 @@
+[project]
+name = "cad-mini-smoke"
+description = "cad-mini smoke fixture — a single fillet-edged Box used for testing."

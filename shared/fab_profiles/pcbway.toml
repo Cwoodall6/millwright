@@ -1,0 +1,20 @@
+[fab]
+name = "PCBWay"
+homepage = "https://www.pcbway.com"
+default_bom_strictness = "permissive"
+
+[drc]
+trace_width_min_mm = 0.127
+clearance_min_mm = 0.127
+hole_diameter_min_mm = 0.30
+annular_ring_min_mm = 0.13
+board_thickness_mm_options = [0.4, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0]
+default_board_thickness_mm = 1.6
+
+[pricing]
+small_board_usd = 5.00
+extra_per_part_assembled_usd = 0.05
+
+[parts_library]
+standard = []
+extended = []

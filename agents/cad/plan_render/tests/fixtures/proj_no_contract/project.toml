@@ -1,0 +1,5 @@
+[project]
+name = "fake_no_contract"
+
+[hardware]
+target_dimensions_mm = [50, 50, 10]
