@@ -420,13 +420,18 @@ def _run_per_part_exports(
                 )
                 continue
             part_dir.mkdir(parents=True, exist_ok=True)
-            for fname in (
+            artifact_names = [
                 "model.stl", "model.step", "preview.png",
                 "preview-shaded.png", "preview-retail.png",
                 "preview-section.png", "features.json",
-                "inspection.json", "drawing.svg", "drawing.dxf",
-                "drawing.png", "drawing.dims.json", "drawing-lint.json",
-            ):
+                "inspection.json",
+            ]
+            if drawings:
+                artifact_names.extend([
+                    "drawing.svg", "drawing.dxf", "drawing.png",
+                    "drawing.dims.json", "drawing-lint.json",
+                ])
+            for fname in artifact_names:
                 fsrc = src / fname
                 if fsrc.exists():
                     shutil.copy2(fsrc, part_dir / fname)
@@ -444,16 +449,17 @@ def _run_per_part_exports(
                 features_json_path = str(part_dir / "features.json")
             if (part_dir / "inspection.json").exists():
                 exports["inspection_json"] = str(part_dir / "inspection.json")
-            if (part_dir / "drawing.svg").exists():
-                exports["drawing_svg"] = str(part_dir / "drawing.svg")
-            if (part_dir / "drawing.dxf").exists():
-                exports["drawing_dxf"] = str(part_dir / "drawing.dxf")
-            if (part_dir / "drawing.png").exists():
-                exports["drawing_png"] = str(part_dir / "drawing.png")
-            if (part_dir / "drawing.dims.json").exists():
-                exports["drawing_dims_json"] = str(part_dir / "drawing.dims.json")
-            if (part_dir / "drawing-lint.json").exists():
-                exports["drawing_lint_json"] = str(part_dir / "drawing-lint.json")
+            if drawings:
+                if (part_dir / "drawing.svg").exists():
+                    exports["drawing_svg"] = str(part_dir / "drawing.svg")
+                if (part_dir / "drawing.dxf").exists():
+                    exports["drawing_dxf"] = str(part_dir / "drawing.dxf")
+                if (part_dir / "drawing.png").exists():
+                    exports["drawing_png"] = str(part_dir / "drawing.png")
+                if (part_dir / "drawing.dims.json").exists():
+                    exports["drawing_dims_json"] = str(part_dir / "drawing.dims.json")
+                if (part_dir / "drawing-lint.json").exists():
+                    exports["drawing_lint_json"] = str(part_dir / "drawing-lint.json")
             # Inherit the prior manifest's summary lists for this part.
             if prev_part_records and lp.name in prev_part_records:
                 prev = prev_part_records[lp.name]
@@ -984,15 +990,14 @@ def _write_analysis_artifacts(
     exports: dict[str, str] = {}
     warnings: list[str] = []
 
-    try:
-        from agents.cad.inspection import write_inspection
+    from agents.cad.inspection import write_inspection
 
-        inspection_path = out_dir / "inspection.json"
-        _report, inspection_warnings = write_inspection(shape, inspection_path, label=label)
-        exports["inspection_json"] = str(inspection_path)
-        warnings.extend(f"inspection {label}: {w}" for w in inspection_warnings)
-    except Exception as exc:
-        warnings.append(f"inspection {label}: {type(exc).__name__}: {exc}")
+    inspection_path = out_dir / "inspection.json"
+    _report, inspection_warnings = write_inspection(shape, inspection_path, label=label)
+    if not inspection_path.exists():
+        raise RuntimeError(f"inspection {label} did not write {inspection_path.name}")
+    exports["inspection_json"] = str(inspection_path)
+    warnings.extend(f"inspection {label}: {w}" for w in inspection_warnings)
 
     if drawings:
         try:
@@ -1317,6 +1322,9 @@ def main() -> int:
         if not r.passed and r.severity == "blocker":
             errors.append(f"wall check {r.label!r} failed")
 
+    if artifact_warnings:
+        report["warnings"] = artifact_warnings
+
     report["checks"]["summary"] = _summarize(report)
     summary = report["checks"]["summary"]
 
@@ -1327,7 +1335,7 @@ def main() -> int:
         print(json.dumps(report))
         return 1
 
-    if summary["n_warn_fail"] > 0:
+    if summary["n_warn_fail"] > 0 or artifact_warnings:
         report["status"] = "ok-with-warnings"
         new_status = "ok"   # AgentRecord.status only accepts ok/error/skipped;
                             # warnings persist in AgentRecord.warnings

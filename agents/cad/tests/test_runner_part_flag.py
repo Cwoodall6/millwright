@@ -25,7 +25,7 @@ def project(tmp_path: Path) -> Path:
     return root
 
 
-def _run(project_root: Path, *extra_args: str) -> dict:
+def _run(project_root: Path, *extra_args: str, expect_returncode: int = 0) -> dict:
     runner = REPO_ROOT / "agents" / "cad" / "runner.py"
     cmd = [sys.executable, str(runner), "--project", str(project_root), *extra_args]
     stub_dir = project_root / "_test_stubs"
@@ -41,6 +41,8 @@ def _run(project_root: Path, *extra_args: str) -> dict:
         ),
     }
     result = subprocess.run(cmd, capture_output=True, text=True, cwd=REPO_ROOT, env=env)
+    assert result.returncode == expect_returncode, f"stdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+    assert result.stdout.strip(), result.stderr
     last = result.stdout.strip().splitlines()[-1]
     return json.loads(last)
 
@@ -51,12 +53,16 @@ def _assert_project_relative_artifact(project_root: Path, value: str) -> None:
     assert (project_root / path).exists()
 
 
+def _assert_success_status(report: dict) -> None:
+    assert report["status"] in {"ok", "ok-with-warnings"}, report
+
+
 def test_part_flag_only_listed_part_marked_regenerated(project: Path):
     # First full run to populate previous artifacts.
     _run(project)
     # Second run focused on `body` only.
     report = _run(project, "--part", "body")
-    assert report["status"] == "ok"
+    _assert_success_status(report)
     manifest = json.loads((project / "manifest.json").read_text())
     parts = manifest["agents"]["cad"]["parts"]
     assert parts["body"]["regenerated"] is True
@@ -77,7 +83,7 @@ def test_part_flag_unlisted_files_copied_not_hardlinked(project: Path):
 
 def test_part_flag_unknown_name_blocks(project: Path):
     _run(project)
-    report = _run(project, "--part", "ghost")
+    report = _run(project, "--part", "ghost", expect_returncode=1)
     assert report["status"] == "error"
     joined = " ".join(report.get("errors", []))
     assert "ghost" in joined.lower()
@@ -94,12 +100,12 @@ def test_part_flag_multiple_names(project: Path):
 def test_no_cache_flag_is_accepted(project: Path):
     _run(project)
     report = _run(project, "--no-cache")
-    assert report["status"] == "ok"
+    _assert_success_status(report)
 
 
 def test_manifest_artifact_paths_are_project_relative(project: Path):
     report = _run(project)
-    assert report["status"] == "ok", report
+    _assert_success_status(report)
     assert Path(report["exports"]["stl"]).is_absolute()
 
     manifest = json.loads((project / "manifest.json").read_text())
@@ -144,7 +150,7 @@ def test_part_flag_preserves_features_for_skipped_parts(project: Path):
 
     # First run: both parts regenerate, both get features.
     report1 = _run(project)
-    assert report1["status"] == "ok", report1
+    _assert_success_status(report1)
     manifest1 = json.loads((project / "manifest.json").read_text())
     lid_holes_before = manifest1["agents"]["cad"]["parts"]["lid"]["holes"]
     assert lid_holes_before == [{"diameter_mm": 3.0, "count": 1}]
@@ -152,7 +158,7 @@ def test_part_flag_preserves_features_for_skipped_parts(project: Path):
     # Second run: regenerate only `body`. Lid should be copied — both on
     # disk (features.json) and in the manifest summary.
     report2 = _run(project, "--part", "body")
-    assert report2["status"] == "ok", report2
+    _assert_success_status(report2)
     manifest2 = json.loads((project / "manifest.json").read_text())
     lid_rec = manifest2["agents"]["cad"]["parts"]["lid"]
     assert lid_rec["regenerated"] is False
@@ -167,12 +173,12 @@ def test_part_flag_preserves_features_for_skipped_parts(project: Path):
 
 def test_part_flag_copies_drawing_and_inspection_for_skipped_parts(project: Path):
     first = _run(project)
-    assert first["status"] == "ok", first
+    _assert_success_status(first)
     manifest1 = json.loads((project / "manifest.json").read_text())
     lid_before = manifest1["agents"]["cad"]["parts"]["lid"]
 
     second = _run(project, "--part", "body")
-    assert second["status"] == "ok", second
+    _assert_success_status(second)
     manifest2 = json.loads((project / "manifest.json").read_text())
     lid_after = manifest2["agents"]["cad"]["parts"]["lid"]
 
@@ -188,3 +194,36 @@ def test_part_flag_copies_drawing_and_inspection_for_skipped_parts(project: Path
         assert lid_before[key]
         assert lid_after[key]
         assert (project / lid_after[key]).exists(), key
+
+
+
+def test_part_flag_no_drawings_does_not_copy_skipped_part_drawing_artifacts(project: Path):
+    first = _run(project)
+    _assert_success_status(first)
+
+    second = _run(project, "--no-drawings", "--part", "body")
+    _assert_success_status(second)
+    manifest = json.loads((project / "manifest.json").read_text())
+    lid_after = manifest["agents"]["cad"]["parts"]["lid"]
+
+    assert lid_after["regenerated"] is False
+    assert lid_after["inspection_json"]
+    assert (project / lid_after["inspection_json"]).exists()
+    for key in (
+        "drawing_svg",
+        "drawing_dxf",
+        "drawing_png",
+        "drawing_dims_json",
+        "drawing_lint_json",
+    ):
+        assert not lid_after.get(key), key
+
+    lid_dir = Path(second["run_dir"]) / "parts" / "lid"
+    for filename in (
+        "drawing.svg",
+        "drawing.dxf",
+        "drawing.png",
+        "drawing.dims.json",
+        "drawing-lint.json",
+    ):
+        assert not (lid_dir / filename).exists(), filename
