@@ -1,7 +1,7 @@
 [project]
 name = "millwright"
 version = "0.1.0"
-description = "Parametric CAD, CAD-mini, printability checks, rendering, and assembly validation for mechatronics"
+description = "Agent workflow for turning mechanical intent into printable, validated CAD assemblies"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "bd_warehouse>=0.2.0,<0.3",
