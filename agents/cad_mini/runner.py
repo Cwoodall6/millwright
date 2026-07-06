@@ -108,8 +108,10 @@ def _resolve_run_dir(runs_dir: Path, name: str) -> Path:
 
 def _update_current_symlink(runs_dir: Path, run_dir: Path) -> None:
     current = runs_dir.parent / "current"
-    if current.is_symlink() or current.exists():
+    if current.is_symlink() or current.is_file():
         current.unlink()
+    elif current.exists():
+        shutil.rmtree(current)
     current.symlink_to(Path("runs") / run_dir.name)
 
 
