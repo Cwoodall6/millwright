@@ -101,6 +101,12 @@ class PartRecord(_Strict):
     holes: list[HoleSummary] = Field(default_factory=list)
     fillets: list[FilletSummary] = Field(default_factory=list)
     features_json: str | None = None
+    inspection_json: str | None = None
+    drawing_svg: str | None = None
+    drawing_dxf: str | None = None
+    drawing_png: str | None = None
+    drawing_dims_json: str | None = None
+    drawing_lint_json: str | None = None
 
 
 class AgentRecord(_Strict):
