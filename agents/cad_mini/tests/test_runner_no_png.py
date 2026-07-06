@@ -1,8 +1,9 @@
-"""Regression guard: cad-mini must never write PNG or GIF artifacts.
+"""Regression guard: cad-mini defaults to no image or drawing artifacts.
 
-PNG/GIF rendering belongs to agents/cad/runner.py only. If anyone
-re-introduces a render call into agents/cad_mini/runner.py, this test
-catches it before the local-model context budget breaks.
+PNG/GIF/JPG rendering and SVG/DXF drawing exports are opt-in for cad-mini.
+If anyone re-introduces default visual artifact generation into
+agents/cad_mini/runner.py, this test catches it before the local-model context
+budget breaks.
 """
 from __future__ import annotations
 
