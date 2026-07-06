@@ -324,6 +324,9 @@ def main() -> int:
     parser.add_argument("--render", action="store_true",
                         help="Also write preview-shaded.png (for the human; "
                              "the mini agent never reads images).")
+    parser.add_argument("--drawings", action="store_true",
+                        help="Also write build123d-drafting drawing artifacts. "
+                             "Off by default for cad-mini.")
     parser.add_argument("--step", action="store_true",
                         help="Also export STEP files (model.step, "
                              "assembled.step). Off by default.")
@@ -390,6 +393,35 @@ def main() -> int:
 
     try:
         report["exports"] = _export(shape, run_dir, with_step=args.step)
+        from agents.cad.inspection import write_inspection
+
+        inspection_path = run_dir / "inspection.json"
+        _inspection, inspection_warnings = write_inspection(shape, inspection_path, label="model")
+        report["exports"]["inspection_json"] = str(inspection_path)
+        report.setdefault("warnings", []).extend(f"inspection: {w}" for w in inspection_warnings)
+        if args.drawings:
+            try:
+                from agents.cad.drawing import write_drawing
+
+                artifacts = write_drawing(
+                    shape,
+                    run_dir,
+                    title=project_root.name.upper(),
+                    number=run_dir.name,
+                )
+                if artifacts.svg:
+                    report["exports"]["drawing_svg"] = str(artifacts.svg)
+                if artifacts.dxf:
+                    report["exports"]["drawing_dxf"] = str(artifacts.dxf)
+                if artifacts.png:
+                    report["exports"]["drawing_png"] = str(artifacts.png)
+                if artifacts.dims_json:
+                    report["exports"]["drawing_dims_json"] = str(artifacts.dims_json)
+                if artifacts.lint_json:
+                    report["exports"]["drawing_lint_json"] = str(artifacts.lint_json)
+                report.setdefault("warnings", []).extend(f"drawing: {w}" for w in artifacts.warnings)
+            except Exception as exc:
+                report.setdefault("warnings", []).append(f"drawing: {exc!r}")
         shutil.copy2(model_path, run_dir / "model.py")
     except Exception as exc:
         errors.append(f"export failed: {exc!r}")
@@ -471,7 +503,7 @@ def main() -> int:
         print(json.dumps(report))
         return 1
 
-    report["status"] = "ok-with-warnings" if summary["n_warn_fail"] > 0 else "ok"
+    report["status"] = "ok-with-warnings" if summary["n_warn_fail"] > 0 or report.get("warnings") else "ok"
     _update_current_symlink(runs_dir, run_dir)
     # Write report.json sidecar after status is finalised
     (run_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")

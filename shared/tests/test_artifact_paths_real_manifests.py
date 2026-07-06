@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+
+import pytest
 from shared.artifact_paths import normalize_export_paths, resolve_artifact_path
 
 
@@ -11,7 +13,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 
 def _manifest(project: str) -> tuple[Path, dict]:
     root = REPO_ROOT / "projects" / project
-    return root, json.loads((root / "manifest.json").read_text())
+    manifest_path = root / "manifest.json"
+    if not manifest_path.exists():
+        pytest.skip(f"split Millwright checkout does not include projects/{project} fixture")
+    return root, json.loads(manifest_path.read_text())
 
 
 def test_dice_absolute_cad_exports_can_normalize_to_project_relative():
