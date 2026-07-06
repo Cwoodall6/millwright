@@ -32,7 +32,16 @@ Summary:
 
 ## Self-review notes
 - Implemented the requested `DrawingArtifacts` dataclass and `write_drawing` interface.
-- Uses `build123d_drafting.make_drawing` when that dependency is importable.
-- Added a native build123d projection fallback because this worktree has `build123d-drafting-helpers` and `resvg-py` in `pyproject.toml`, but they are absent from the current `.venv` and `uv.lock`.
-- Rasterization prefers `resvg_py`, falls back to `cairosvg`, then to a simple Pillow PNG placeholder when Cairo shared libraries are unavailable. The focused tests cover the artifact contract, parseable SVG lint, and byte accounting.
+- Uses `build123d_drafting.make_drawing` directly, with no native projection fallback when the helper is missing.
+- Rasterization uses `resvg_py.svg_to_bytes` directly, with no CairoSVG or Pillow placeholder fallback.
+- Focused review-fix tests cover artifact creation through `make_drawing`, parseable SVG lint, byte accounting, dependency failure behavior, and warning serialization.
 - Did not implement runner integration, per-part integration, CAD-mini changes, or later task scope.
+
+## Review fix evidence
+- Removed the native projection export path so `write_drawing` imports and calls `build123d_drafting.make_drawing` directly.
+- Removed the CairoSVG and Pillow rasterization fallbacks so PNG creation depends on `resvg_py.svg_to_bytes`.
+- Added focused tests proving missing `build123d_drafting` and missing `resvg_py` fail instead of producing fallback artifacts.
+- Added focused coverage that any `write_drawing` warnings are serialized to `drawing-lint.json`.
+- Ran `uv sync --extra dev` because the worktree virtualenv was missing `build123d-drafting-helpers` and `resvg-py`.
+- Focused test command after fix: `.venv/bin/pytest agents/cad/tests/test_drawing.py -v`
+- Result: 5 passed, 4 dependency deprecation warnings.
