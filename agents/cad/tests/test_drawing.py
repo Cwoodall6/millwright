@@ -2,38 +2,14 @@ from __future__ import annotations
 
 import builtins
 import json
-import sys
-import types
 from pathlib import Path
 
 import pytest
 
 
-def _install_make_drawing_stub(monkeypatch: pytest.MonkeyPatch) -> None:
-    def make_drawing(shape, *, out: str, title: str, number: str, tolerance: str, drawn_by: str):
-        Path(f"{out}.svg").write_text(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="24mm">'
-            '<rect x="2" y="2" width="36" height="20" fill="none" stroke="black"/>'
-            f'<text x="4" y="12">{title} {number}</text></svg>',
-            encoding="utf-8",
-        )
-        Path(f"{out}.dxf").write_text(
-            "0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n40\n21\n24\n0\n"
-            "TEXT\n8\n0\n10\n4\n20\n12\n1\n"
-            f"{title} {number}\n0\nENDSEC\n0\nEOF\n",
-            encoding="utf-8",
-        )
-
-    monkeypatch.setitem(
-        sys.modules,
-        "build123d_drafting",
-        types.SimpleNamespace(make_drawing=make_drawing),
-    )
-
-
-def test_write_drawing_writes_artifacts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_write_drawing_writes_real_drafting_artifacts(tmp_path: Path):
     import build123d as b3d
-    _install_make_drawing_stub(monkeypatch)
+    from build123d_drafting import Dimension, TitleBlock
 
     from agents.cad.drawing import write_drawing
 
@@ -47,34 +23,48 @@ def test_write_drawing_writes_artifacts(tmp_path: Path, monkeypatch: pytest.Monk
     assert artifacts.svg == tmp_path / "drawing.svg"
     assert artifacts.dxf == tmp_path / "drawing.dxf"
     assert artifacts.png == tmp_path / "drawing.png"
+    assert artifacts.dims_json == tmp_path / "drawing.dims.json"
     assert artifacts.lint_json == tmp_path / "drawing-lint.json"
     assert artifacts.svg.exists() and artifacts.svg.stat().st_size > 100
     assert artifacts.dxf.exists() and artifacts.dxf.stat().st_size > 100
-    assert artifacts.png.exists() and artifacts.png.stat().st_size > 100
+    assert artifacts.png.exists() and artifacts.png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert artifacts.lint_json.exists()
-    lint = json.loads(artifacts.lint_json.read_text(encoding="utf-8"))
-    assert lint["schema_version"] == 1
-    assert lint["svg_exists"] is True
-    assert lint["dxf_exists"] is True
-    assert lint["png_exists"] is True
+
+    dims = json.loads(artifacts.dims_json.read_text(encoding="utf-8"))
+    annotations = dims["annotations"]
+    assert annotations["title_block"]["helper"] == TitleBlock.__name__
+    assert annotations["title_block"]["title"] == "BOX"
+    assert annotations["title_block"]["drawing_number"] == "RUN-001"
+    assert annotations["dim_width"]["helper"] == Dimension.__name__
+    assert annotations["dim_width"]["label"] == "20.00"
+    assert annotations["dim_width"]["measured_length_mm"] == pytest.approx(20)
+    assert annotations["dim_depth"]["helper"] == Dimension.__name__
+    assert annotations["dim_depth"]["label"] == "12.00"
+    assert annotations["dim_depth"]["measured_length_mm"] == pytest.approx(12)
     assert isinstance(artifacts.warnings, tuple)
 
 
-def test_lint_json_records_parseable_svg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_lint_json_records_parseable_svg_bytes_and_warnings(tmp_path: Path):
     import build123d as b3d
-    _install_make_drawing_stub(monkeypatch)
 
     from agents.cad.drawing import write_drawing
 
     artifacts = write_drawing(b3d.Box(8, 8, 4), tmp_path, title="SMALL")
     lint = json.loads(artifacts.lint_json.read_text(encoding="utf-8"))
 
+    assert lint["schema_version"] == 1
+    assert lint["svg_exists"] is True
+    assert lint["dxf_exists"] is True
+    assert lint["png_exists"] is True
+    assert lint["dims_json_exists"] is True
     assert lint["svg_parseable"] is True
     assert lint["svg_bytes"] == artifacts.svg.stat().st_size
+    assert lint["dxf_bytes"] == artifacts.dxf.stat().st_size
     assert lint["png_bytes"] == artifacts.png.stat().st_size
+    assert isinstance(lint["warnings"], list)
 
 
-def test_write_drawing_requires_drafting_helper(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_write_drawing_requires_drafting_helpers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import build123d as b3d
 
     from agents.cad.drawing import write_drawing
@@ -93,22 +83,11 @@ def test_write_drawing_requires_drafting_helper(tmp_path: Path, monkeypatch: pyt
 
     assert not (tmp_path / "drawing.svg").exists()
     assert not (tmp_path / "drawing.dxf").exists()
+    assert not (tmp_path / "drawing.dims.json").exists()
 
 
 def test_write_drawing_requires_resvg_py_for_png(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    def make_drawing(shape, *, out: str, title: str, number: str, tolerance: str, drawn_by: str):
-        Path(f"{out}.svg").write_text(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm">'
-            '<rect width="10" height="10"/></svg>',
-            encoding="utf-8",
-        )
-        Path(f"{out}.dxf").write_text("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n", encoding="utf-8")
-
-    monkeypatch.setitem(
-        sys.modules,
-        "build123d_drafting",
-        types.SimpleNamespace(make_drawing=make_drawing),
-    )
+    import build123d as b3d
 
     from agents.cad.drawing import write_drawing
 
@@ -122,34 +101,6 @@ def test_write_drawing_requires_resvg_py_for_png(tmp_path: Path, monkeypatch: py
     monkeypatch.setattr(builtins, "__import__", fail_resvg_py)
 
     with pytest.raises(ModuleNotFoundError, match="resvg_py"):
-        write_drawing(object(), tmp_path, title="NO RESVG")
+        write_drawing(b3d.Box(4, 4, 4), tmp_path, title="NO RESVG")
 
     assert not (tmp_path / "drawing.png").exists()
-
-
-def test_lint_json_records_returned_warnings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    def make_drawing(shape, *, out: str, title: str, number: str, tolerance: str, drawn_by: str):
-        Path(f"{out}.svg").write_text(
-            '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm">'
-            '<rect width="10" height="10"/></svg>',
-            encoding="utf-8",
-        )
-        Path(f"{out}.dxf").write_text("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n", encoding="utf-8")
-
-    def svg_to_bytes(*, svg_string: str, width: int, background: str) -> bytes:
-        return b"fake png bytes"
-
-    monkeypatch.setitem(
-        sys.modules,
-        "build123d_drafting",
-        types.SimpleNamespace(make_drawing=make_drawing),
-    )
-    monkeypatch.setitem(sys.modules, "resvg_py", types.SimpleNamespace(svg_to_bytes=svg_to_bytes))
-
-    from agents.cad.drawing import write_drawing
-
-    artifacts = write_drawing(object(), tmp_path, title="WARNINGS")
-    lint = json.loads(artifacts.lint_json.read_text(encoding="utf-8"))
-
-    assert artifacts.warnings
-    assert lint["warnings"] == list(artifacts.warnings)
