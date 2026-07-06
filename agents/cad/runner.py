@@ -286,16 +286,16 @@ def _write_features_sidecar(features: DimFeatures, path: Path) -> None:
 
 
 def _export_part(shape, out_dir: Path, section: Any = None,
-                 with_step: bool = False) -> tuple[dict[str, str], DimFeatures, list[str]]:
+                 with_step: bool = False, drawings: bool = True,
+                 title: str = "PART", number: str = "") -> tuple[dict[str, str], DimFeatures, list[str]]:
     """Write STL/PNG/PNG-shaded/PNG-section + features.json for one labeled part.
 
     STEP is written only when with_step is set (the --step flag, or forced by
     the FreeCAD assembly phase, which imports per-part STEPs).
 
-    Returns:
-      exports  — paths dict; includes "step"/"features_json" iff written.
-      features — Features extracted from the shape; always present (may be empty).
-      warnings — strings to fold into the runner's errors list (non-blocking).
+      exports  - paths dict; includes "step"/"features_json" iff written.
+      features - Features extracted from the shape; always present (may be empty).
+      warnings - per-part feature/artifact warnings; caller decides whether each is blocking.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     stl_path      = out_dir / "model.stl"
@@ -320,8 +320,18 @@ def _export_part(shape, out_dir: Path, section: Any = None,
     if _render_section(shape, section_path, **_section_kwargs(section)):
         exports["png_section"] = str(section_path)
 
+    analysis_exports, analysis_warnings = _write_analysis_artifacts(
+        shape,
+        out_dir,
+        label=out_dir.name,
+        title=title,
+        number=number,
+        drawings=drawings,
+    )
+    exports.update(analysis_exports)
     features = extract_features(shape)             # never raises
     warnings = list(features.warnings)
+    warnings.extend(analysis_warnings)
     try:
         _write_features_sidecar(features, features_path)
         exports["features_json"] = str(features_path)
@@ -339,6 +349,7 @@ def _run_per_part_exports(
     prev_part_records: dict[str, dict] | None = None,
     section: Any = None,
     with_step: bool = False,
+    drawings: bool = True,
 ) -> tuple[dict[str, PartRecord], list[str]]:
     """Walk the labeled parts of `assembled` and write per-part exports.
 
@@ -375,7 +386,14 @@ def _run_per_part_exports(
         if regenerate:
             try:
                 exports, features, part_warnings = _export_part(
-                    lp.shape, part_dir, section, with_step=with_step)
+                    lp.shape,
+                    part_dir,
+                    section,
+                    with_step=with_step,
+                    drawings=drawings,
+                    title=lp.name.upper(),
+                    number=run_dir.name,
+                )
             except Exception as exc:
                 errors.append(f"per-part export failed for {lp.name!r}: {exc!r}")
                 continue
@@ -406,6 +424,8 @@ def _run_per_part_exports(
                 "model.stl", "model.step", "preview.png",
                 "preview-shaded.png", "preview-retail.png",
                 "preview-section.png", "features.json",
+                "inspection.json", "drawing.svg", "drawing.dxf",
+                "drawing.png", "drawing.dims.json", "drawing-lint.json",
             ):
                 fsrc = src / fname
                 if fsrc.exists():
@@ -422,6 +442,18 @@ def _run_per_part_exports(
                 exports["png_retail"] = str(part_dir / "preview-retail.png")
             if (part_dir / "features.json").exists():
                 features_json_path = str(part_dir / "features.json")
+            if (part_dir / "inspection.json").exists():
+                exports["inspection_json"] = str(part_dir / "inspection.json")
+            if (part_dir / "drawing.svg").exists():
+                exports["drawing_svg"] = str(part_dir / "drawing.svg")
+            if (part_dir / "drawing.dxf").exists():
+                exports["drawing_dxf"] = str(part_dir / "drawing.dxf")
+            if (part_dir / "drawing.png").exists():
+                exports["drawing_png"] = str(part_dir / "drawing.png")
+            if (part_dir / "drawing.dims.json").exists():
+                exports["drawing_dims_json"] = str(part_dir / "drawing.dims.json")
+            if (part_dir / "drawing-lint.json").exists():
+                exports["drawing_lint_json"] = str(part_dir / "drawing-lint.json")
             # Inherit the prior manifest's summary lists for this part.
             if prev_part_records and lp.name in prev_part_records:
                 prev = prev_part_records[lp.name]
@@ -444,6 +476,12 @@ def _run_per_part_exports(
             holes=holes_summary,
             fillets=fillets_summary,
             features_json=features_json_path,
+            inspection_json=exports.get("inspection_json"),
+            drawing_svg=exports.get("drawing_svg"),
+            drawing_dxf=exports.get("drawing_dxf"),
+            drawing_png=exports.get("drawing_png"),
+            drawing_dims_json=exports.get("drawing_dims_json"),
+            drawing_lint_json=exports.get("drawing_lint_json"),
         )
     return records, errors
 
@@ -981,7 +1019,11 @@ def _write_analysis_artifacts(
 def _normalize_part_record_paths(project_root: Path, rec: PartRecord) -> PartRecord:
     paths = {
         field: value
-        for field in ("stl", "step", "png", "png_shaded", "features_json")
+        for field in (
+            "stl", "step", "png", "png_shaded", "features_json",
+            "inspection_json", "drawing_svg", "drawing_dxf", "drawing_png",
+            "drawing_dims_json", "drawing_lint_json",
+        )
         if (value := getattr(rec, field)) is not None
     }
     return rec.model_copy(update=normalize_export_paths(project_root, paths))
@@ -1187,8 +1229,13 @@ def main() -> int:
             assembled, run_dir, parts_focus, prev_run_dir, prev_part_records,
             section=ns.get("SECTION"),
             with_step=args.step or freecad_needs_step,
+            drawings=args.drawings,
         )
-        errors.extend(part_errs)
+        for warning in part_errs:
+            if warning.startswith(("inspection ", "drawing ")):
+                artifact_warnings.append(warning)
+            else:
+                errors.append(warning)
         if part_records:
             report["parts"] = {
                 name: rec.model_dump(mode="json") for name, rec in part_records.items()

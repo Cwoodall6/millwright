@@ -81,3 +81,53 @@ def test_runner_no_drawings_keeps_inspection_and_skips_drawing_files(tmp_path: P
     assert Path(report["exports"]["inspection_json"]).exists()
     assert "drawing_svg" not in report["exports"]
     assert "drawing_png" not in report["exports"]
+
+
+def test_runner_writes_per_part_inspection_and_drawing_artifacts(tmp_path: Path):
+    project = tmp_path / "assembly"
+    (project / "cad").mkdir(parents=True)
+    (project / "cad" / "model.py").write_text(dedent("""
+        from build123d import Box, Part, Pos
+        from agents.cad.parts import build_assembly
+
+        def _body():
+            p = Part() + Box(20, 12, 6)
+            p.label = "body"
+            return p
+
+        def _lid():
+            p = (Part() + Box(20, 12, 2)).moved(Pos(0, 0, 4))
+            p.label = "lid"
+            return p
+
+        result = _body()
+
+        def assemble():
+            return build_assembly([_body(), _lid()])
+    """), encoding="utf-8")
+    (project / "manifest.json").write_text(json.dumps({
+        "schema_version": 1,
+        "project_name": "assembly",
+        "agents": {},
+        "contract": None,
+        "cad": {"material_profile": {"material": "PETG"}},
+    }), encoding="utf-8")
+
+    report = _run(project)
+    assert report["status"] in {"ok", "ok-with-warnings"}
+    manifest = json.loads((project / "manifest.json").read_text(encoding="utf-8"))
+    parts = manifest["agents"]["cad"]["parts"]
+    assert set(parts) == {"body", "lid"}
+    for rec in parts.values():
+        for key in (
+            "inspection_json",
+            "drawing_svg",
+            "drawing_dxf",
+            "drawing_png",
+            "drawing_dims_json",
+            "drawing_lint_json",
+        ):
+            assert key in rec
+            assert rec[key]
+            assert not Path(rec[key]).is_absolute()
+            assert (project / rec[key]).exists(), key

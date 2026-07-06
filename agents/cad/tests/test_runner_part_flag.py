@@ -112,7 +112,11 @@ def test_manifest_artifact_paths_are_project_relative(project: Path):
 
     assert set(cad["parts"]) == {"body", "lid"}
     for rec in cad["parts"].values():
-        for field in ("stl", "step", "png", "png_shaded", "features_json"):
+        for field in (
+            "stl", "step", "png", "png_shaded", "features_json",
+            "inspection_json", "drawing_svg", "drawing_dxf", "drawing_png",
+            "drawing_dims_json", "drawing_lint_json",
+        ):
             if rec.get(field):
                 _assert_project_relative_artifact(project, rec[field])
 
@@ -159,3 +163,28 @@ def test_part_flag_preserves_features_for_skipped_parts(project: Path):
     data = json.loads(sidecar.read_text())
     assert len(data["holes"]) == 1
     assert data["holes"][0]["diameter_mm"] == pytest.approx(3.0, abs=0.01)
+
+
+def test_part_flag_copies_drawing_and_inspection_for_skipped_parts(project: Path):
+    first = _run(project)
+    assert first["status"] == "ok", first
+    manifest1 = json.loads((project / "manifest.json").read_text())
+    lid_before = manifest1["agents"]["cad"]["parts"]["lid"]
+
+    second = _run(project, "--part", "body")
+    assert second["status"] == "ok", second
+    manifest2 = json.loads((project / "manifest.json").read_text())
+    lid_after = manifest2["agents"]["cad"]["parts"]["lid"]
+
+    assert lid_after["regenerated"] is False
+    for key in (
+        "inspection_json",
+        "drawing_svg",
+        "drawing_dxf",
+        "drawing_png",
+        "drawing_dims_json",
+        "drawing_lint_json",
+    ):
+        assert lid_before[key]
+        assert lid_after[key]
+        assert (project / lid_after[key]).exists(), key
