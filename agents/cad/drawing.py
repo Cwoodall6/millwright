@@ -9,6 +9,15 @@ from typing import Any
 
 from defusedxml.ElementTree import parse as parse_xml
 
+_DRAWABLE_SVG_TAGS = frozenset({"path", "line", "polyline", "polygon", "rect", "circle", "ellipse"})
+_MIN_DXF_BYTES = 64
+_MIN_PNG_BYTES = 64
+
+
+def _local_tag_name(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1].lower()
+
+
 
 @dataclass(frozen=True, slots=True)
 class DrawingArtifacts:
@@ -48,30 +57,50 @@ def _lint(
 ) -> dict[str, Any]:
     warnings: list[str] = []
     svg_parseable = False
-    if svg_path.exists():
+    svg_drawable_elements = 0
+    svg_exists = svg_path.exists()
+    dxf_exists = dxf_path.exists()
+    png_exists = png_path.exists()
+    svg_bytes = svg_path.stat().st_size if svg_exists else 0
+    dxf_bytes = dxf_path.stat().st_size if dxf_exists else 0
+    png_bytes = png_path.stat().st_size if png_exists else 0
+
+    if svg_exists:
         try:
-            parse_xml(svg_path)
+            svg_tree = parse_xml(svg_path)
             svg_parseable = True
+            svg_drawable_elements = sum(
+                1
+                for element in svg_tree.iter()
+                if _local_tag_name(element.tag) in _DRAWABLE_SVG_TAGS
+            )
+            if svg_drawable_elements == 0:
+                warnings.append("drawing.svg has no drawable elements")
         except Exception as exc:
             warnings.append(f"svg parse failed: {type(exc).__name__}: {exc}")
     else:
         warnings.append("drawing.svg missing")
 
-    if not dxf_path.exists():
+    if not dxf_exists:
         warnings.append("drawing.dxf missing")
-    if not png_path.exists():
+    elif dxf_bytes < _MIN_DXF_BYTES:
+        warnings.append(f"drawing.dxf too small: {dxf_bytes} bytes")
+    if not png_exists:
         warnings.append("drawing.png missing")
+    elif png_bytes < _MIN_PNG_BYTES:
+        warnings.append(f"drawing.png too small: {png_bytes} bytes")
 
     return {
         "schema_version": 1,
-        "svg_exists": svg_path.exists(),
-        "dxf_exists": dxf_path.exists(),
-        "png_exists": png_path.exists(),
+        "svg_exists": svg_exists,
+        "dxf_exists": dxf_exists,
+        "png_exists": png_exists,
         "dims_json_exists": bool(dims_path and dims_path.exists()),
         "svg_parseable": svg_parseable,
-        "svg_bytes": svg_path.stat().st_size if svg_path.exists() else 0,
-        "dxf_bytes": dxf_path.stat().st_size if dxf_path.exists() else 0,
-        "png_bytes": png_path.stat().st_size if png_path.exists() else 0,
+        "svg_drawable_elements": svg_drawable_elements,
+        "svg_bytes": svg_bytes,
+        "dxf_bytes": dxf_bytes,
+        "png_bytes": png_bytes,
         "warnings": warnings,
     }
 

@@ -64,6 +64,46 @@ def test_lint_json_records_parseable_svg_bytes_and_warnings(tmp_path: Path):
     assert isinstance(lint["warnings"], list)
 
 
+
+def test_lint_warns_for_parseable_svg_without_drawable_elements(tmp_path: Path):
+    from agents.cad.drawing import _lint
+
+    svg_path = tmp_path / "drawing.svg"
+    dxf_path = tmp_path / "drawing.dxf"
+    png_path = tmp_path / "drawing.png"
+    dims_path = tmp_path / "drawing.dims.json"
+    svg_path.write_text('<svg xmlns="http://www.w3.org/2000/svg"><metadata>empty</metadata></svg>', encoding="utf-8")
+    dxf_path.write_text("0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n", encoding="utf-8")
+    png_path.write_bytes(b"\x89PNG\r\n\x1a\n")
+    dims_path.write_text("{}", encoding="utf-8")
+
+    lint = _lint(svg_path, dxf_path, png_path, dims_path)
+
+    assert lint["svg_parseable"] is True
+    assert lint["svg_bytes"] == svg_path.stat().st_size
+    assert any("drawing.svg has no drawable elements" in warning for warning in lint["warnings"])
+
+
+def test_lint_warns_for_tiny_png_and_dxf_while_preserving_byte_counts(tmp_path: Path):
+    from agents.cad.drawing import _lint
+
+    svg_path = tmp_path / "drawing.svg"
+    dxf_path = tmp_path / "drawing.dxf"
+    png_path = tmp_path / "drawing.png"
+    svg_path.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg"><path d="M 0 0 L 1 1"/></svg>',
+        encoding="utf-8",
+    )
+    dxf_path.write_bytes(b"0\nEOF\n")
+    png_path.write_bytes(b"not a complete png")
+
+    lint = _lint(svg_path, dxf_path, png_path, None)
+
+    assert lint["dxf_bytes"] == dxf_path.stat().st_size
+    assert lint["png_bytes"] == png_path.stat().st_size
+    assert any("drawing.dxf too small" in warning for warning in lint["warnings"])
+    assert any("drawing.png too small" in warning for warning in lint["warnings"])
+
 def test_write_drawing_requires_drafting_helpers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     import build123d as b3d
 
