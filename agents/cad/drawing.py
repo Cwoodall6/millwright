@@ -148,6 +148,12 @@ def _lint_warning(issue: Any) -> str:
     message = getattr(issue, "message", str(issue))
     return f"{severity}: {code}: {message}" if code else f"{severity}: {message}"
 
+def _is_expected_2d_projection_gap(issue: Any) -> bool:
+    """Ignore Z-dimension warnings caused by linting a 2D projected view."""
+    code = getattr(issue, "code", "")
+    message = getattr(issue, "message", str(issue))
+    return code == "missing_principal_dimension" and "Z extent (0 mm)" in message
+
 
 def write_drawing(
     shape: Any,
@@ -241,7 +247,11 @@ def write_drawing(
         part_bbox=view_bbox,
         view_shapes=[view_shape],
     )
-    warnings = [_lint_warning(issue) for issue in drawing_issues]
+    warnings = [
+        _lint_warning(issue)
+        for issue in drawing_issues
+        if not _is_expected_2d_projection_gap(issue)
+    ]
 
     dims_path.write_text(
         json.dumps(
