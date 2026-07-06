@@ -934,6 +934,50 @@ def _export(shape, out_dir: Path, section: Any = None,
     return exports
 
 
+def _write_analysis_artifacts(
+    shape,
+    out_dir: Path,
+    *,
+    label: str,
+    title: str,
+    number: str,
+    drawings: bool,
+) -> tuple[dict[str, str], list[str]]:
+    exports: dict[str, str] = {}
+    warnings: list[str] = []
+
+    try:
+        from agents.cad.inspection import write_inspection
+
+        inspection_path = out_dir / "inspection.json"
+        _report, inspection_warnings = write_inspection(shape, inspection_path, label=label)
+        exports["inspection_json"] = str(inspection_path)
+        warnings.extend(f"inspection {label}: {w}" for w in inspection_warnings)
+    except Exception as exc:
+        warnings.append(f"inspection {label}: {type(exc).__name__}: {exc}")
+
+    if drawings:
+        try:
+            from agents.cad.drawing import write_drawing
+
+            artifacts = write_drawing(shape, out_dir, title=title, number=number)
+            if artifacts.svg:
+                exports["drawing_svg"] = str(artifacts.svg)
+            if artifacts.dxf:
+                exports["drawing_dxf"] = str(artifacts.dxf)
+            if artifacts.png:
+                exports["drawing_png"] = str(artifacts.png)
+            if artifacts.dims_json:
+                exports["drawing_dims_json"] = str(artifacts.dims_json)
+            if artifacts.lint_json:
+                exports["drawing_lint_json"] = str(artifacts.lint_json)
+            warnings.extend(f"drawing {label}: {w}" for w in artifacts.warnings)
+        except Exception as exc:
+            warnings.append(f"drawing {label}: {type(exc).__name__}: {exc}")
+
+    return exports, warnings
+
+
 def _normalize_part_record_paths(project_root: Path, rec: PartRecord) -> PartRecord:
     paths = {
         field: value
@@ -1008,6 +1052,20 @@ def main() -> int:
              "model.step). Off by default; the FreeCAD assembly phase forces "
              "per-part STEPs on regardless since it imports them.",
     )
+    drawing_group = parser.add_mutually_exclusive_group()
+    drawing_group.add_argument(
+        "--drawings",
+        dest="drawings",
+        action="store_true",
+        default=True,
+        help="Write build123d-drafting drawing artifacts (default).",
+    )
+    drawing_group.add_argument(
+        "--no-drawings",
+        dest="drawings",
+        action="store_false",
+        help="Skip drawing artifacts while still writing inspection.json.",
+    )
     args = parser.parse_args()
 
     project_root: Path = args.project.resolve()
@@ -1058,6 +1116,7 @@ def main() -> int:
         }
 
     errors = _validate(shape)
+    artifact_warnings: list[str] = []
     bbox = shape.bounding_box()
     report["metrics"] = {
         "volume_mm3": round(float(shape.volume), 3),
@@ -1073,6 +1132,16 @@ def main() -> int:
     try:
         report["exports"] = _export(
             shape, run_dir, section=ns.get("SECTION"), with_step=args.step)
+        analysis_exports, analysis_warnings = _write_analysis_artifacts(
+            shape,
+            run_dir,
+            label="model",
+            title=project_root.name.upper(),
+            number=run_dir.name,
+            drawings=args.drawings,
+        )
+        report["exports"].update(analysis_exports)
+        artifact_warnings.extend(analysis_warnings)
         shutil.copy2(model_path, run_dir / "model.py")
     except Exception as exc:
         errors.append(f"export failed: {exc!r}")
@@ -1235,6 +1304,7 @@ def main() -> int:
         for r in report["checks"].get(group, []):
             if not r["passed"] and r["severity"] == "warn":
                 warning_labels.append(f"{r['label']}: {r['kind']}")
+    warning_labels.extend(artifact_warnings)
 
     manifest_exports = normalize_export_paths(project_root, report["exports"])
     manifest_parts = _manifest_part_records(project_root, part_records)
